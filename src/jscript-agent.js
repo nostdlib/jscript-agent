@@ -264,12 +264,9 @@ function runAgent() {
         }
         return key;
     }
-    // A header VALUE is ASCII on the wire: WinHTTP converts a non-ASCII one through the
-    // host's ANSI code page (cp1251 bytes on a Russian Windows, '?' on an English one) and
-    // the C2's Kestrel answers 400 to any value that is not valid UTF-8 - the beacon then
-    // never connects. Every value rides encodeURIComponent(): ASCII names verbatim, a
-    // Cyrillic user or computer name as its %XX UTF-8 bytes, read back with the matching
-    // standard decode. An unencodable value (a lone surrogate) is omitted, never mangled.
+    // A header VALUE must be ASCII on the wire: WinHTTP converts non-ASCII through the host's
+    // ANSI code page and the C2's Kestrel answers 400 to anything that is not valid UTF-8 - the
+    // beacon never connects. So every value rides encodeURIComponent(); an unencodable one is omitted.
     function headerSafe(s) {
         try { return encodeURIComponent('' + s); } catch (e) { return ''; }
     }
