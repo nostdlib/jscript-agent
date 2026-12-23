@@ -198,50 +198,48 @@ function runAgent() {
     }
     var GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
     function loadGuid() {
-        // CANONICAL machine uuid = the MachineGuid an x86 process sees (the Wow6432Node copy
-        // on a 64-bit host) — the only view a 32-bit script host can reach, so it is the view
-        // EVERY breed derives (the C# breed pins the same view with RegGetValue's
-        // RRF_SUBKEY_WOW6432KEY). The native 64-bit copy is NEVER read: it holds a DIFFERENT
-        // GUID on many machines, and letting host bitness pick the view mints a second agent
-        // row on the same target.
-        function readMachineGuid() {
-            // The default view ONLY — redirected to the Wow6432Node copy when this host is
-            // x86 on a 64-bit OS (that redirected copy IS the canonical uuid), the single
-            // view on a 32-bit OS. NO cross-view fallback: StdRegProv serves the NATIVE
-            // 64-bit view regardless of caller bitness, and that copy holds a DIFFERENT
-            // GUID on many machines — keying on it would mint a second agent row. A miss
-            // falls through to the SMBIOS uuid below, matching the C# breed's chain.
-            var value = '';
-            try { value = ('' + shell.RegRead('HKLM\\SOFTWARE\\Microsoft\\Cryptography\\MachineGuid')).toLowerCase(); } catch (e) {}
-            return value;
-        }
+        // CANONICAL machine uuid (docs/11 §4.3 — one chain every breed shares, so one
+        // machine is one agent row): SMBIOS type-1 uuid first (the exact string
+        // Win32_ComputerSystemProduct.UUID returns), then the 64-bit-view MachineGuid.
         var guid = '';
-        var hostArch = readEnv('PROCESSOR_ARCHITECTURE');
-        if (!readEnv('PROCESSOR_ARCHITEW6432') && (hostArch == 'AMD64' || hostArch == 'ARM64')) {
-            // 64-bit host (the cscript vector — the mshta loader re-hosts to x86 instead):
-            // pin to the canonical x86 view via the explicit Wow6432Node path; NEVER fall
-            // back to this host's native default view.
-            try { guid = ('' + shell.RegRead('HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Cryptography\\MachineGuid')).toLowerCase(); } catch (e64) {}
-        } else {
-            // x86 host on a 64-bit OS (the ensureX86Host re-host — the default view IS the
-            // Wow6432Node copy) or a 32-bit OS (single view): default view = canonical.
-            guid = readMachineGuid();
-        }
+        try {
+            var wmi = new ActiveXObject('WbemScripting.SWbemLocator').ConnectServer('.', 'root\\cimv2');
+            var uuidQuery = new Enumerator(wmi.ExecQuery('SELECT UUID FROM Win32_ComputerSystemProduct'));
+            for (; !uuidQuery.atEnd(); uuidQuery.moveNext()) {
+                var uuid = ('' + uuidQuery.item().UUID).toLowerCase();
+                // all-0x00 ("not present") / all-0xFF ("not set") mean the firmware
+                // carries no uuid — skip, never emit a zero/FF guid.
+                if (GUID_RE.test(uuid) &&
+                    uuid != '00000000-0000-0000-0000-000000000000' &&
+                    uuid != 'ffffffff-ffff-ffff-ffff-ffffffffffff') { guid = uuid; break; }
+            }
+        } catch (e) {}
         if (!GUID_RE.test(guid)) {
-            // Fall back to the SMBIOS hardware UUID; stable across OS reinstalls.
-            try {
-                var wmi = new ActiveXObject('WbemScripting.SWbemLocator').ConnectServer('.', 'root\\cimv2');
-                var uuidQuery = new Enumerator(wmi.ExecQuery('SELECT UUID FROM Win32_ComputerSystemProduct'));
-                for (; !uuidQuery.atEnd(); uuidQuery.moveNext()) {
-                    var uuid = ('' + uuidQuery.item().UUID).toLowerCase();
-                    if (GUID_RE.test(uuid)) guid = uuid;
-                }
-            } catch (e3) {}
+            // MachineGuid from the native 64-bit view. A 64-bit host's RegRead sees it
+            // directly; an x86 host on a 64-bit OS gets HKLM\SOFTWARE redirected to
+            // Wow6432Node (which carries no MachineGuid on stock x64). The StdRegProv
+            // fallback must then FORCE the 64-bit provider via the connection context
+            // (__ProviderArchitecture) — by default a 32-bit client is served the
+            // 32-bit provider and would read the redirected view too. The 32-bit view
+            // is NEVER keyed on: it is absent on stock x64 Windows.
+            try { guid = ('' + shell.RegRead('HKLM\\SOFTWARE\\Microsoft\\Cryptography\\MachineGuid')).toLowerCase(); } catch (e1) {}
+            if (!GUID_RE.test(guid)) {
+                try {
+                    var loc = new ActiveXObject('WbemScripting.SWbemLocator');
+                    var ctx = new ActiveXObject('WbemScripting.SWbemNamedValueSet');
+                    ctx.Add('__ProviderArchitecture', 64);
+                    ctx.Add('__RequiredArchitecture', true);
+                    var reg = loc.ConnectServer('.', 'root\\default', null, null, null, null, null, ctx).Get('StdRegProv');
+                    var v = reg.GetStringValue(2147483650, 'SOFTWARE\\Microsoft\\Cryptography', 'MachineGuid');
+                    if (v.ReturnValue == 0) guid = ('' + v.sValue).toLowerCase();
+                } catch (e2) {}
+            }
         }
-        // Every source failed: return '' so the header is OMITTED below — the relay treats a
-        // missing header as identity-less (the same contract the C# breed ships). NEVER a
-        // zero GUID: all zeros is a valid-shaped value that would key ONE shared phantom row
-        // for every machine where detection failed.
+        // Every source failed: return '' so the header is OMITTED below — the C2 treats a
+        // missing header as identity-less and fills its derived fallback (the same
+        // contract every breed ships). NEVER a zero GUID: all zeros is a valid-shaped
+        // value that would key ONE shared phantom row for every machine where detection
+        // failed.
         return GUID_RE.test(guid) ? guid : '';
     }
     function makeSessionKey() {
