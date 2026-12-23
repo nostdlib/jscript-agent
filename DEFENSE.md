@@ -39,7 +39,7 @@ several constant values ([:67-81](src/jscript-agent.js#L67-L81)):
 | `X-Api-Version` | always `1` |
 | `X-Device-Id` | target's `MachineGuid` **through the x86/32-bit registry view** (the Wow6432Node copy on 64-bit hosts — the canonical one-value-per-machine identity every breed derives; SMBIOS UUID as fallback) — omitted when undetectable |
 | `X-Session-Id` | a RANDOM per-runtime GUID (`Scriptlet.TypeLib`, `Math.random` fallback) — fresh each process launch, lets the operator tell runtimes apart on one machine (an upgrade handover swaps it); identifies, authorizes nothing |
-| `X-Device-Name` / `X-User-Id` | from the environment — leaks host + user identity on every request |
+| `X-Device-Name` / `X-User-Id` | from the environment — leaks host + user identity on every request; every identity header value is `encodeURIComponent()`-escaped (ASCII on the wire), so a non-ASCII name rides as `%XX` UTF-8 (a Cyrillic name as `%D0%98%D0%B2%D0%B0%D0%BD`); percent-decode before reading |
 | `X-Platform` | always `Windows` |
 | `X-Client-Id` | always `1` |
 | `X-Client-Features` | always `0800000000000000` |

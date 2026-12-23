@@ -73,7 +73,11 @@ process; the pure beacon loop runs in any bitness (and standalone under cscript)
 Spoken against the HTTP relay (see the `http-relay` worker — the beacon leg answers at its root):
 
 - **POST** to `H_URL` with the full identity header set (API 1) on every request; body =
-  hex(previous command's response), empty body when none is pending.
+  hex(previous command's response), empty body when none is pending. Every header value rides
+  `encodeURIComponent()`-escaped, so it is ASCII on the wire: letters and digits verbatim, a
+  non-ASCII `X-User-Id` / `X-Device-Name` (a Cyrillic user or computer name) as `%XX` UTF-8
+  (`%D0%98…`) for a reader to percent-decode — WinHTTP would otherwise send ANSI-code-page bytes
+  its Kestrel refuses with 400, and the agent would never connect.
 - **Every successful answer is `200 text/plain`**: body = hex(next command) in the shared binary
   protocol (`[opcode][payload]`), empty body = nothing queued. There is no 204; any non-200 is
   fatal.

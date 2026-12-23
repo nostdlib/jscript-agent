@@ -29,6 +29,9 @@ jobs:
           node --check src/jscript-agent.js
           echo "syntax OK"
 
+      - name: Identity header contract (node --test)
+        run: node --test tests/*.test.js
+
       - name: Upload artifacts
         if: always()
         uses: actions/upload-artifact@v7
